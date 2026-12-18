@@ -2,7 +2,7 @@
 //! The window: the USB devices by category, one switch per device. Windows is asked on a thread of its own, so the window never waits for a
 //! driver. Closing the window hides it: Unplug stays in the tray until Exit.
 
-use crate::backend::Backend;
+use crate::backend::{Backend, How};
 use crate::device::{self, Category, UsbDevice};
 use crate::http::Http;
 use crate::ui::theme;
@@ -21,7 +21,10 @@ use std::time::{Duration, Instant};
 const REFRESH: Duration = Duration::from_secs(3);
 
 /// The size of the window, which never changes.
-pub const WINDOW: [f32; 2] = [520.0, 600.0];
+pub const WINDOW: [f32; 2] = [430.0, 610.0];
+
+/// The height of the header band with the photograph.
+const HEADER: f32 = 150.0;
 
 pub enum Msg {
     Listed(Result<Vec<UsbDevice>, String>),
@@ -73,11 +76,16 @@ pub struct UsbApp {
     working: HashSet<String>,
     /// The device waiting for the player to confirm that it may be blocked.
     confirm: Option<String>,
+    /// The photograph in the header (mountains over a forest, public domain): the header is plain without it.
+    banner: Option<egui::TextureHandle>,
+    /// The program's icon, drawn in the header.
+    icon: Option<egui::TextureHandle>,
 }
 
 impl UsbApp {
     pub fn new(ctx: egui::Context, backend: Arc<dyn Backend>, http: Arc<dyn Http>, tray: Option<crate::winapi::Tray>) -> Self {
         let (tx, rx) = channel();
+        let ctx_for_banner = ctx.clone();
         let mut app = UsbApp {
             backend,
             http,
@@ -99,6 +107,8 @@ impl UsbApp {
             update_modal: None,
             working: HashSet::new(),
             confirm: None,
+            banner: load_banner(&ctx_for_banner),
+            icon: load_icon(&ctx_for_banner),
         };
         if let Some((stage, info)) = crate::dev::start_modal() {
             app.update = info;
@@ -129,13 +139,13 @@ impl UsbApp {
     }
 
     /// Turns a device off (`blocked`) or back on.
-    pub fn set_blocked(&mut self, id: &str, blocked: bool) {
+    pub fn set_blocked(&mut self, id: &str, blocked: bool, how: How) {
         if !self.working.insert(id.to_string()) {
             return;
         }
         let (backend, tx, ctx, id) = (self.backend.clone(), self.tx.clone(), self.ctx.clone(), id.to_string());
         std::thread::spawn(move || {
-            let result = backend.set_blocked(&id, blocked);
+            let result = backend.set_blocked(&id, blocked, how);
             let _ = tx.send(Msg::Changed { id, blocked, result });
             ctx.request_repaint();
         });
@@ -224,9 +234,9 @@ impl UsbApp {
         }
         let category = self.category_of(d);
         if d.blocked {
-            self.set_blocked(&d.instance_id, false);
+            self.set_blocked(&d.instance_id, false, How::Whole);
         } else if category == Category::Controller {
-            self.set_blocked(&d.instance_id, true);
+            self.set_blocked(&d.instance_id, true, How::InputOnly);
         } else if !category.protected() {
             self.confirm = Some(d.instance_id.clone());
         }
@@ -235,7 +245,7 @@ impl UsbApp {
     fn unblock_all(&mut self) {
         let ids: Vec<String> = self.devices.iter().filter(|d| d.blocked).map(|d| d.instance_id.clone()).collect();
         for id in ids {
-            self.set_blocked(&id, false);
+            self.set_blocked(&id, false, How::Whole);
         }
     }
 
@@ -312,15 +322,110 @@ impl UsbApp {
         }
     }
 
+    /// The band at the top: the photograph with a dark veil on the left, the window's own buttons, the icon, the name and what the tool is for.
+    /// The window has no frame of Windows' own, so this band is also what the window is dragged by.
+    fn header(&self, ui: &mut egui::Ui) {
+        egui::Panel::top("head")
+            .exact_size(HEADER)
+            .frame(egui::Frame::new().fill(theme::FOREST))
+            .show(ui, |ui| {
+                let ctx = ui.ctx().clone();
+                let rect = ui.max_rect();
+                let painter = ui.painter().clone();
+                if let Some(tex) = &self.banner {
+                    // the photograph covers the band; the ridge at the top and the forest below it are kept
+                    let image_aspect = tex.size_vec2().x / tex.size_vec2().y;
+                    let band_aspect = rect.width() / rect.height();
+                    let uv = if band_aspect > image_aspect {
+                        let shown = image_aspect / band_aspect;
+                        let top = (1.0 - shown) * 0.5;
+                        egui::Rect::from_min_max(egui::pos2(0.0, top), egui::pos2(1.0, top + shown))
+                    } else {
+                        // narrower than the photograph: the middle is kept, where the mountain and the forest meet
+                        let shown = band_aspect / image_aspect;
+                        let left = (1.0 - shown) * 0.55;
+                        egui::Rect::from_min_max(egui::pos2(left, 0.0), egui::pos2(left + shown, 1.0))
+                    };
+                    painter.image(tex.id(), rect, uv, egui::Color32::WHITE);
+                    let (dark, none) = (theme::with_alpha(theme::FOREST, 0.7), theme::with_alpha(theme::FOREST, 0.0));
+                    painter.add(veil(rect, [dark, none, none, dark]));
+                    let bar = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), 70.0));
+                    painter.add(veil(
+                        bar,
+                        [
+                            theme::with_alpha(theme::FOREST, 0.55),
+                            theme::with_alpha(theme::FOREST, 0.55),
+                            none,
+                            none,
+                        ],
+                    ));
+                }
+                // the title bar: drag the window by it
+                let bar = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), 46.0));
+                if ui.interact(bar, ui.scope_id().with("drag"), egui::Sense::drag()).drag_started() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                }
+                let close_at = egui::pos2(rect.right() - 28.0, rect.top() + 24.0);
+                if caption_button(ui, close_at, "close", true)
+                    .on_hover_text("Close (Unplug goes on in the tray)")
+                    .clicked()
+                {
+                    hide_window(&ctx);
+                }
+                let minimize_at = egui::pos2(close_at.x - 38.0, close_at.y);
+                if caption_button(ui, minimize_at, "minimize", false)
+                    .on_hover_text("Minimise")
+                    .clicked()
+                {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                }
+                // the icon: a black tile with a cream hairline, so that it shows on the photograph
+                let tile = egui::Rect::from_min_size(egui::pos2(rect.left() + 20.0, rect.top() + 52.0), egui::vec2(52.0, 52.0));
+                if let Some(icon) = &self.icon {
+                    let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
+                    painter.image(icon.id(), tile, uv, egui::Color32::WHITE);
+                }
+                painter.rect_stroke(
+                    tile,
+                    egui::CornerRadius::same(12),
+                    Stroke::new(1.5, theme::with_alpha(theme::CREAM, 0.85)),
+                    egui::StrokeKind::Inside,
+                );
+                let left = tile.right() + 14.0;
+                painter.text(
+                    egui::pos2(left, tile.top() - 4.0),
+                    egui::Align2::LEFT_TOP,
+                    "Unplug",
+                    egui::FontId::proportional(30.0),
+                    theme::CREAM,
+                );
+                painter.text(
+                    egui::pos2(left, tile.top() + 34.0),
+                    egui::Align2::LEFT_TOP,
+                    "Virtually switch off USB devices.",
+                    egui::FontId::proportional(12.5),
+                    theme::with_alpha(theme::CREAM, 0.92),
+                );
+                painter.text(
+                    egui::pos2(rect.right() - 18.0, rect.bottom() - 12.0),
+                    egui::Align2::RIGHT_BOTTOM,
+                    format!("v{}", crate::VERSION),
+                    egui::FontId::proportional(11.5),
+                    theme::with_alpha(theme::CREAM, 0.8),
+                );
+            });
+    }
+
     fn page(&mut self, ui: &mut egui::Ui) {
+        self.header(ui);
         egui::Panel::bottom("foot")
             .exact_size(34.0)
-            .frame(egui::Frame::new().fill(theme::GROUND).inner_margin(egui::Margin::symmetric(24, 8)))
+            .frame(egui::Frame::new().fill(theme::GROUND).inner_margin(egui::Margin::symmetric(16, 8)))
             .show(ui, |ui| {
                 ui.label(RichText::new("Ctrl+U  unblock all").size(12.0).color(theme::MUTED_DIM));
             });
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(theme::GROUND).inner_margin(egui::Margin::symmetric(24, 20)))
+            .frame(egui::Frame::new().fill(theme::GROUND).inner_margin(egui::Margin::symmetric(16, 14)))
             .show(ui, |ui| {
                 if let Some(e) = self.error.clone() {
                     ui.add(egui::Label::new(RichText::new(e).size(12.5).color(theme::WARN)).wrap());
@@ -337,7 +442,7 @@ impl UsbApp {
                 }
                 let (tabs, active) = self.tabs();
                 ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
+                    ui.spacing_mut().item_spacing = egui::vec2(2.0, 4.0);
                     for c in &tabs {
                         if tab(ui, c.label(), *c == active, theme::ACCENT).clicked() {
                             self.tab = *c;
@@ -352,75 +457,82 @@ impl UsbApp {
                     ui.label(RichText::new("No USB device found. Plug it in and it shows up here.").color(theme::MUTED));
                     return;
                 }
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                    for d in &shown {
-                        let selected = self.selected.as_deref() == Some(d.instance_id.as_str());
-                        self.row(ui, d, selected);
-                    }
+                // the scrollbar's handle is drawn with the widgets' fill: here it is the forest ink of the chosen tab
+                ui.scope(|ui| {
+                    let widgets = &mut ui.visuals_mut().widgets;
+                    widgets.inactive.bg_fill = theme::FOREST;
+                    widgets.hovered.bg_fill = theme::mix(theme::FOREST, egui::Color32::WHITE, 0.15);
+                    widgets.active.bg_fill = widgets.hovered.bg_fill;
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                        for d in &shown {
+                            let selected = self.selected.as_deref() == Some(d.instance_id.as_str());
+                            self.row(ui, d, selected);
+                        }
+                    });
                 });
                 self.scroll_to_selected = false;
             });
     }
 
-    /// One device: its name and what it is on one line each (cut with "..." when too long), and the switch.
+    /// One device, a card: its name and what it is on one line each (cut with "..." when too long), and the switch.
     fn row(&mut self, ui: &mut egui::Ui, d: &UsbDevice, selected: bool) {
-        const HEIGHT: f32 = 58.0;
         let category = self.category_of(d);
         let working = self.working.contains(&d.instance_id);
         let protected = category.protected();
-        let left_w = (ui.available_width() - 42.0 - 20.0).max(60.0);
-        let top = ui.cursor().top();
-        let band = egui::Rect::from_min_size(
-            egui::pos2(ui.max_rect().left() - 8.0, top),
-            egui::vec2(ui.max_rect().width() + 16.0, HEIGHT),
-        );
-        if selected && self.scroll_to_selected {
-            ui.scroll_to_rect(band, None);
+        let scroll = selected && self.scroll_to_selected;
+        let card = egui::Frame::new()
+            .fill(theme::CARD)
+            .stroke(Stroke::new(
+                if selected { 1.5 } else { 1.0 },
+                if selected { theme::ACCENT } else { theme::HAIRLINE },
+            ))
+            .corner_radius(egui::CornerRadius::same(14))
+            .inner_margin(egui::Margin::symmetric(13, 10))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let left_w = (ui.available_width() - 42.0 - 20.0).max(60.0);
+                ui.horizontal(|ui| {
+                    ui.set_min_height(36.0);
+                    ui.allocate_ui_with_layout(egui::vec2(left_w, 36.0), Layout::top_down(Align::Min), |ui| {
+                        ui.set_max_width(left_w);
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.add(
+                            egui::Label::new(RichText::new(&d.name).size(14.0).strong())
+                                .truncate()
+                                .sense(egui::Sense::hover()),
+                        )
+                        .on_hover_text(&d.name);
+                        let mut sub = Vec::new();
+                        if !d.manufacturer.is_empty() && !d.manufacturer.starts_with('(') {
+                            sub.push(d.manufacturer.clone());
+                        }
+                        if !d.vid_pid_text().is_empty() {
+                            sub.push(d.vid_pid_text());
+                        }
+                        let font = egui::FontId::proportional(12.5);
+                        let mut job = egui::text::LayoutJob::default();
+                        if !sub.is_empty() {
+                            job.append(&sub.join("  \u{b7}  "), 0.0, egui::TextFormat::simple(font, theme::MUTED));
+                        }
+                        ui.add(egui::Label::new(job).truncate());
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        // on: the device works; off: it is blocked
+                        let clickable = !working && !(protected && !d.blocked);
+                        let resp = switch(ui, !d.blocked, clickable, selected, theme::ONLINE, theme::BLOOD);
+                        if protected && !d.blocked {
+                            resp.on_hover_text("A keyboard or a mouse cannot be blocked: you would be left without it.");
+                        } else if resp.clicked() {
+                            self.selected = None;
+                            self.toggle(d);
+                        }
+                    });
+                });
+            });
+        if scroll {
+            ui.scroll_to_rect(card.response.rect, None);
         }
-        ui.horizontal(|ui| {
-            ui.set_min_height(HEIGHT);
-            ui.allocate_ui_with_layout(egui::vec2(left_w, HEIGHT), Layout::top_down(Align::Min), |ui| {
-                ui.set_max_width(left_w);
-                ui.add_space(9.0);
-                ui.add(
-                    egui::Label::new(RichText::new(&d.name).size(15.0).strong())
-                        .truncate()
-                        .sense(egui::Sense::hover()),
-                )
-                .on_hover_text(&d.name);
-                let mut sub = Vec::new();
-                if !d.manufacturer.is_empty() && !d.manufacturer.starts_with('(') {
-                    sub.push(d.manufacturer.clone());
-                }
-                if !d.vid_pid_text().is_empty() {
-                    sub.push(d.vid_pid_text());
-                }
-                let font = egui::FontId::proportional(12.5);
-                let mut job = egui::text::LayoutJob::default();
-                if !sub.is_empty() {
-                    job.append(&sub.join("  \u{b7}  "), 0.0, egui::TextFormat::simple(font, theme::MUTED));
-                }
-                ui.add(egui::Label::new(job).truncate());
-            });
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                // on: the device works; off: it is blocked
-                let clickable = !working && !(protected && !d.blocked);
-                let resp = switch(ui, !d.blocked, clickable, selected, theme::ONLINE, theme::BLOOD);
-                if protected && !d.blocked {
-                    resp.on_hover_text("A keyboard or a mouse cannot be blocked: you would be left without it.");
-                } else if resp.clicked() {
-                    self.selected = None;
-                    self.toggle(d);
-                }
-            });
-        });
-        let y = ui.cursor().top();
-        ui.painter().hline(
-            ui.max_rect().x_range(),
-            y,
-            Stroke::new(1.0, theme::with_alpha(egui::Color32::WHITE, 0.06)),
-        );
-        ui.add_space(1.0);
+        ui.add_space(8.0);
     }
 
     /// Asks before a device that is not a controller is blocked.
@@ -443,7 +555,7 @@ impl UsbApp {
                     RichText::new(
                         "It does not look like a joystick or a pad. Blocked, it stops working for every application until you unblock it.",
                     )
-                    .color(theme::PARCHMENT_DIM),
+                    .color(theme::TEXT_SOFT),
                 )
                 .wrap(),
             );
@@ -454,12 +566,72 @@ impl UsbApp {
             });
         });
         if block {
-            self.set_blocked(&id, true);
+            self.set_blocked(&id, true, How::Whole);
             self.confirm = None;
         } else if cancel || outside {
             self.confirm = None;
         }
     }
+}
+
+/// The photograph of the header, from the bytes in the program. Without it the header is plain.
+fn load_banner(ctx: &egui::Context) -> Option<egui::TextureHandle> {
+    let img = image::load_from_memory(include_bytes!("../assets/banner.jpg")).ok()?.to_rgba8();
+    let size = [img.width() as usize, img.height() as usize];
+    let pixels = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+    Some(ctx.load_texture("banner", pixels, egui::TextureOptions::LINEAR))
+}
+
+/// The program's icon at the size the header shows it.
+fn load_icon(ctx: &egui::Context) -> Option<egui::TextureHandle> {
+    let img = image::load_from_memory(include_bytes!("../assets/app.png")).ok()?;
+    let img = image::imageops::resize(&img.to_rgba8(), 160, 160, image::imageops::FilterType::Lanczos3);
+    let size = [img.width() as usize, img.height() as usize];
+    Some(ctx.load_texture(
+        "icon",
+        egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()),
+        egui::TextureOptions::LINEAR,
+    ))
+}
+
+/// A veil over a picture, with a colour for each corner (top left, top right, bottom right, bottom left), so that the text on it can be read.
+fn veil(rect: egui::Rect, corners: [egui::Color32; 4]) -> egui::Shape {
+    let mut mesh = egui::Mesh::default();
+    for (pos, color) in [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom()]
+        .into_iter()
+        .zip(corners)
+    {
+        mesh.colored_vertex(pos, color);
+    }
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    egui::Shape::mesh(mesh)
+}
+
+/// A button of the window's own title bar: a round hover, and a line (minimise) or a cross (close) in cream.
+fn caption_button(ui: &mut egui::Ui, centre: egui::Pos2, id: &str, close: bool) -> egui::Response {
+    let rect = egui::Rect::from_center_size(centre, egui::vec2(32.0, 32.0));
+    let resp = ui
+        .interact(rect, ui.scope_id().with(("caption", id)), egui::Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let painter = ui.painter();
+    if resp.hovered() {
+        let fill = if close {
+            theme::with_alpha(theme::BLOOD, 0.95)
+        } else {
+            theme::with_alpha(theme::CREAM, 0.22)
+        };
+        painter.circle_filled(centre, 16.0, fill);
+    }
+    let stroke = Stroke::new(1.6, theme::CREAM);
+    if close {
+        let d = 5.0;
+        painter.line_segment([centre + egui::vec2(-d, -d), centre + egui::vec2(d, d)], stroke);
+        painter.line_segment([centre + egui::vec2(-d, d), centre + egui::vec2(d, -d)], stroke);
+    } else {
+        painter.line_segment([centre + egui::vec2(-6.0, 0.0), centre + egui::vec2(6.0, 0.0)], stroke);
+    }
+    resp
 }
 
 /// Hides the window: Unplug goes on in the tray.
@@ -485,6 +657,14 @@ impl eframe::App for UsbApp {
         self.page(ui);
         self.confirm_window(&ctx);
         self.update_window(&ctx);
+        // the window has no frame of its own: a hairline marks its edge
+        ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, ui.scope_id().with("edge")))
+            .rect_stroke(
+                ctx.content_rect(),
+                0.0,
+                Stroke::new(1.0, theme::with_alpha(theme::FOREST, 0.35)),
+                egui::StrokeKind::Inside,
+            );
         crate::dev::screenshot_tick(&ctx);
         ctx.request_repaint_after(REFRESH);
     }

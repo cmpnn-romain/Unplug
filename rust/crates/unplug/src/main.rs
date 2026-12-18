@@ -5,7 +5,7 @@ use eframe::egui;
 use std::sync::mpsc::channel;
 use std::sync::Arc;
 use unplug::app::{UsbApp, WINDOW};
-use unplug::backend::{self, Backend, Demo};
+use unplug::backend::{self, Backend, Demo, How};
 use unplug::http::{Http, UreqHttp};
 use unplug::ui::theme;
 use unplug::update_check;
@@ -24,6 +24,7 @@ fn main() -> eframe::Result {
         .with_title(WINDOW_TITLE)
         .with_inner_size(WINDOW)
         .with_resizable(false)
+        .with_decorations(false)
         .with_maximize_button(false);
     if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/app.png")) {
         viewport = viewport.with_icon(icon);
@@ -61,7 +62,7 @@ fn main() -> eframe::Result {
                     let backend = tray_backend.clone();
                     std::thread::spawn(move || {
                         for d in backend.list().unwrap_or_default().into_iter().filter(|d| d.blocked) {
-                            let _ = backend.set_blocked(&d.instance_id, false);
+                            let _ = backend.set_blocked(&d.instance_id, false, How::Whole);
                         }
                     });
                 }

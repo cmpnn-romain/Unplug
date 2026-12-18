@@ -1,25 +1,35 @@
 // Copyright (C) 2026 the Unplug contributors (AUTHORS.md). SPDX-License-Identifier: GPL-3.0-only
-//! The look, the same as the Cairn launcher's: an onyx ground, near-black cards with a white hairline, cool-grey text steps and one accent colour.
+//! The look, taken from nordath.com's home page: warm paper and cream, near-black "forest" ink, hairlines, status colours and one leaf-orange
+//! accent, in Plus Jakarta Sans. This file and `widgets.rs` no longer follow the Cairn launcher's dark look.
 
 use eframe::egui::{self, Color32, CornerRadius, FontId, Stroke, TextStyle};
 
-pub const GROUND: Color32 = Color32::from_rgb(0x0C, 0x0C, 0x0C);
-pub const INK: Color32 = Color32::from_rgb(0x0B, 0x0C, 0x0D);
-pub const OAK: Color32 = Color32::from_rgb(0x1D, 0x21, 0x25);
-pub const OAK_LIT: Color32 = Color32::from_rgb(0x2B, 0x30, 0x36);
-pub const PARCHMENT: Color32 = Color32::from_rgb(0xFB, 0xFB, 0xFA);
-pub const PARCHMENT_DIM: Color32 = Color32::from_rgb(0xB5, 0xBC, 0xC0);
-pub const MUTED: Color32 = Color32::from_rgb(0x8A, 0x94, 0x9B);
-pub const MUTED_DIM: Color32 = Color32::from_rgb(0x64, 0x6D, 0x74);
-pub const BLOOD: Color32 = Color32::from_rgb(0xC2, 0x4D, 0x43);
-pub const DANGER_BRIGHT: Color32 = Color32::from_rgb(0xF8, 0x71, 0x71);
-pub const ONLINE: Color32 = Color32::from_rgb(0x6F, 0xCF, 0x8A);
-pub const TRACK: Color32 = Color32::from_rgb(0x06, 0x07, 0x07);
-pub const WARN: Color32 = Color32::from_rgb(0xE8, 0xA3, 0x5A);
-pub const FOCUS: Color32 = Color32::from_rgb(0x7A, 0xAE, 0xDC);
+/// The window's ground: paper.
+pub const GROUND: Color32 = Color32::from_rgb(0xF4, 0xF2, 0xEB);
+/// Cards, dialogs and buttons: a near-white paper.
+pub const CARD: Color32 = Color32::from_rgb(0xFF, 0xFE, 0xFB);
+/// A card or a button under the mouse.
+pub const HOVER: Color32 = Color32::from_rgb(0xED, 0xEB, 0xE4);
+/// The thin line round cards.
+pub const HAIRLINE: Color32 = Color32::from_rgb(0xE6, 0xE3, 0xD9);
+/// The dark band (the header, the chosen tab): the site's forest ink.
+pub const FOREST: Color32 = Color32::from_rgb(0x1C, 0x1B, 0x18);
+/// Text on the dark band.
+pub const CREAM: Color32 = Color32::from_rgb(0xFA, 0xF8, 0xF1);
+/// Text.
+pub const TEXT: Color32 = Color32::from_rgb(0x1C, 0x1B, 0x18);
+pub const TEXT_SOFT: Color32 = Color32::from_rgb(0x4A, 0x47, 0x40);
+pub const MUTED: Color32 = Color32::from_rgb(0x6A, 0x66, 0x5C);
+pub const MUTED_DIM: Color32 = Color32::from_rgb(0x8A, 0x88, 0x84);
+/// A device that is off.
+pub const BLOOD: Color32 = Color32::from_rgb(0xA2, 0x40, 0x2F);
+/// A device that is on.
+pub const ONLINE: Color32 = Color32::from_rgb(0x3D, 0x8B, 0x58);
+pub const TRACK: Color32 = Color32::from_rgb(0xE9, 0xE6, 0xDC);
+pub const WARN: Color32 = Color32::from_rgb(0xA1, 0x62, 0x07);
 
-/// The accent: the Launcher's gold.
-pub const ACCENT: Color32 = Color32::from_rgb(0xE8, 0xA3, 0x5A);
+/// The accent: the site's leaf orange.
+pub const ACCENT: Color32 = Color32::from_rgb(0xA8, 0x4F, 0x17);
 
 pub fn with_alpha(c: Color32, alpha: f32) -> Color32 {
     Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (alpha.clamp(0.0, 1.0) * 255.0) as u8)
@@ -31,7 +41,7 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
 }
 
-/// Installs the dark visuals and the type sizes on the context.
+/// Installs the light visuals and the type sizes on the context.
 /// Plus Jakarta Sans (SIL Open Font License 1.1) first, egui's own fonts after it for the glyphs it lacks.
 pub fn install_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
@@ -48,19 +58,19 @@ pub fn install_fonts(ctx: &egui::Context) {
 }
 
 pub fn install(ctx: &egui::Context, accent: Color32) {
-    let mut v = egui::Visuals::dark();
+    let mut v = egui::Visuals::light();
     v.panel_fill = GROUND;
-    v.window_fill = OAK;
+    v.window_fill = CARD;
     v.extreme_bg_color = TRACK;
-    v.faint_bg_color = INK;
-    v.override_text_color = Some(PARCHMENT);
+    v.faint_bg_color = HOVER;
+    v.override_text_color = Some(TEXT);
     v.hyperlink_color = accent;
     v.selection.bg_fill = with_alpha(accent, 0.35);
     v.selection.stroke = Stroke::new(1.0, accent);
-    v.window_stroke = Stroke::new(1.0, OAK_LIT);
-    v.window_corner_radius = CornerRadius::same(12);
+    v.window_stroke = Stroke::new(1.0, HAIRLINE);
+    v.window_corner_radius = CornerRadius::same(16);
     v.menu_corner_radius = CornerRadius::same(10);
-    let round = CornerRadius::same(8);
+    let round = CornerRadius::same(10);
     for w in [
         &mut v.widgets.noninteractive,
         &mut v.widgets.inactive,
@@ -70,16 +80,16 @@ pub fn install(ctx: &egui::Context, accent: Color32) {
     ] {
         w.corner_radius = round;
     }
-    v.widgets.noninteractive.bg_fill = OAK;
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, with_alpha(Color32::WHITE, 0.08));
-    v.widgets.inactive.bg_fill = OAK;
-    v.widgets.inactive.weak_bg_fill = OAK;
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0, with_alpha(Color32::WHITE, 0.10));
-    v.widgets.hovered.bg_fill = OAK_LIT;
-    v.widgets.hovered.weak_bg_fill = OAK_LIT;
+    v.widgets.noninteractive.bg_fill = CARD;
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, HAIRLINE);
+    v.widgets.inactive.bg_fill = CARD;
+    v.widgets.inactive.weak_bg_fill = CARD;
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0, HAIRLINE);
+    v.widgets.hovered.bg_fill = HOVER;
+    v.widgets.hovered.weak_bg_fill = HOVER;
     v.widgets.hovered.bg_stroke = Stroke::new(1.0, with_alpha(accent, 0.6));
-    v.widgets.active.bg_fill = OAK_LIT;
-    v.widgets.active.weak_bg_fill = OAK_LIT;
+    v.widgets.active.bg_fill = HOVER;
+    v.widgets.active.weak_bg_fill = HOVER;
     v.widgets.active.bg_stroke = Stroke::new(1.0, accent);
     ctx.set_visuals(v);
 
@@ -95,6 +105,13 @@ pub fn install(ctx: &egui::Context, accent: Color32) {
         style.spacing.item_spacing = egui::vec2(8.0, 8.0);
         style.spacing.button_padding = egui::vec2(14.0, 8.0);
         style.interaction.selectable_labels = false;
+        // the scrollbar takes a strip of its own beside the content instead of floating over it
+        style.spacing.scroll = egui::style::ScrollStyle {
+            bar_width: 6.0,
+            bar_inner_margin: 8.0,
+            bar_outer_margin: 0.0,
+            ..egui::style::ScrollStyle::solid()
+        };
     });
 }
 

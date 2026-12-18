@@ -163,7 +163,7 @@ impl UsbApp {
                 }
                 "busy" => {
                     ui.add_space(8.0);
-                    ui.label(RichText::new(&modal.text).color(theme::PARCHMENT_DIM));
+                    ui.label(RichText::new(&modal.text).color(theme::TEXT_SOFT));
                     ui.add_space(10.0);
                     ui.add(egui::ProgressBar::new(modal.progress.unwrap_or(0.0) as f32).fill(accent));
                     ui.add_space(8.0);

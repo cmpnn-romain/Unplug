@@ -1,7 +1,7 @@
 # Unplug
 
 A small Windows tool that lists USB devices and turns them off (and on) so no application can read them (joysticks that drive games on their
-own). Same look, build and release system as the Cairn launcher (`~/Launcher`, <https://github.com/Cairn-client/Launcher>).
+own). Same build and release system as the Cairn launcher; the look is Nordath's home page (paper, cream, forest ink, leaf-orange accent), no longer the launcher's dark one (`~/Launcher`, <https://github.com/Cairn-client/Launcher>).
 
 ## Layout
 
@@ -10,9 +10,9 @@ own). Same look, build and release system as the Cairn launcher (`~/Launcher`, <
 | `rust/crates/unplug/src/device.rs` | the device model and the rules: categories, hubs, composite devices (`group` adds the interfaces' ids to their device) |
 | `rust/crates/unplug/src/update_check.rs`, `http.rs`, `ui/update.rs` | the update, as the launcher's: `update.json` of the latest release (then the API), the download checked against its SHA-256, the exe replaced and started again with `--relaunch` |
 | `rust/crates/unplug/src/winapi.rs` | the tray icon and its menu, showing the hidden window, one copy at a time |
-| `rust/crates/unplug/src/backend.rs` | `Backend` trait: Windows' SetupAPI (`DIF_PROPERTYCHANGE`, `DICS_DISABLE` / `DICS_ENABLE`), and a `Demo` list |
+| `rust/crates/unplug/src/backend.rs` | `Backend` trait: Windows' SetupAPI (`DIF_PROPERTYCHANGE`, `DICS_DISABLE` / `DICS_ENABLE`) with two ways to turn a device off (`How`: `InputOnly` disables the `HID\` nodes under the USB device so it keeps its power and lights, controllers use it; `Whole` disables the device itself), and a `Demo` list |
 | `rust/crates/unplug/src/app.rs` | the window; Windows is called on threads, results come back through a channel |
-| `rust/crates/unplug/src/ui/` | `theme.rs` and `widgets.rs`, copied from the launcher: keep them in step with it |
+| `rust/crates/unplug/src/ui/` | `theme.rs` (the palette of nordath.com) and `widgets.rs`; they no longer follow the launcher. The header photo is `assets/banner.jpg` (CC0, credited in the README) |
 | `tools/` | `Build-Release.ps1`, `Test-VersionPolicy.ps1`, `New-ReleaseNotes.ps1` |
 
 ## Build and test
